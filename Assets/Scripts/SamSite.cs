@@ -112,5 +112,6 @@ public class SamSite : MonoBehaviour
         Missile missile = Missile.Launch(launcher, Vector3.zero, launchDirection, playerDamageable, transform, self.team);
         missile.damage = missileDamage;
         missile.radarGuided = true;
+        Radio.Say("WARNING", "SAM launch!");
     }
 }

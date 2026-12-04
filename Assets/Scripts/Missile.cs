@@ -83,6 +83,18 @@ public class Missile : MonoBehaviour
         return tracking && !decoyed && d != null && target == d;
     }
 
+    /// <summary>True if a missile of the given kind is guiding on <paramref name="who"/>.</summary>
+    public static bool AnyChasing(Damageable who, bool radar)
+    {
+        if (who == null) return false;
+        for (int i = 0; i < Active.Count; i++)
+        {
+            Missile m = Active[i];
+            if (m != null && m.radarGuided == radar && m.IsChasing(who)) return true;
+        }
+        return false;
+    }
+
     /// <summary>The seeker switches to a flare. Once fooled it never reacquires the aircraft.</summary>
     public void Decoy(Transform flare)
     {
@@ -135,7 +147,8 @@ public class Missile : MonoBehaviour
             Vector3 toAim = aimPosition - transform.position;
             float distance = toAim.magnitude;
 
-            if (distance < proximityFuse)
+            // Swept by the closing speed, so a fast missile cannot step over the target between two frames.
+            if (distance < proximityFuse + (velocity - aimVelocity).magnitude * dt)
             {
                 Detonate(decoyed ? null : target);
                 return;

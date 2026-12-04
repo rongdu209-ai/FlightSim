@@ -21,6 +21,12 @@ public class AiPilot : MonoBehaviour
     [Tooltip("Never attacks: just flies its waypoints (a tanker).")]
     public bool passive;
 
+    public enum Order { EngageAtWill, AttackTarget, Rejoin }
+    [Tooltip("Wingman orders: attack anything in range, attack one given aircraft, or hold fire and stay in formation.")]
+    public Order order = Order.EngageAtWill;
+    [Tooltip("The aircraft to attack under Order.AttackTarget.")]
+    public Damageable orderedTarget;
+
     /// <summary>Every AI pilot in the scene.</summary>
     public static readonly System.Collections.Generic.List<AiPilot> Active = new System.Collections.Generic.List<AiPilot>();
 
@@ -120,8 +126,27 @@ public class AiPilot : MonoBehaviour
     /// Nearest airborne aircraft of another team. A new target must be inside engageRange;
     /// the current one is kept until it is beyond disengageRange. Aircraft on the ground are left alone.
     /// </summary>
+    /// <summary>Gives new orders, effective at once (not at the next target scan).</summary>
+    public void SetOrder(Order newOrder, Damageable newTarget)
+    {
+        order = newOrder;
+        orderedTarget = newTarget;
+        target = null;
+        targetAircraft = null;
+        missileLockTimer = 0f;
+        nextTargetScan = 0f;
+    }
+
     Damageable FindTarget(Vector3 position)
     {
+        if (order == Order.Rejoin) return null;
+        if (order == Order.AttackTarget && orderedTarget != null && !orderedTarget.IsDead && orderedTarget.isAircraft)
+        {
+            // An ordered target is attacked at any range, as long as it is flying.
+            AircraftController ordered = orderedTarget.GetComponent<AircraftController>();
+            if (ordered == null || (!ordered.Crashed && !ordered.Grounded)) return orderedTarget;
+        }
+
         Damageable best = null;
         float bestDistance = float.MaxValue;
         for (int i = 0; i < Damageable.All.Count; i++)
@@ -257,14 +282,22 @@ public class AiPilot : MonoBehaviour
             Missile missile = Missile.Launch(position + forward * 12f - transform.up * 1.5f,
                 velocity, forward, target, transform, self.team);
             missile.damage = missileDamage;
+            if (self.team == MissionManager.PlayerTeam) Radio.Say("TWO", "Fox two.");
         }
 
         // Flares while a missile is chasing us.
-        if (flares > 0 && Time.time >= nextFlareTime && FlightAudio.MissileInbound(self))
+        // Decoys while a missile is chasing us: chaff against radar guidance, flares against heat seekers.
+        if (flares > 0 && Time.time >= nextFlareTime)
         {
-            flares--;
-            nextFlareTime = Time.time + flareInterval;
-            Flare.Drop(position - forward * 8f, velocity - transform.up * 25f, self, false);
+            bool radarThreat = Missile.AnyChasing(self, true);
+            bool heatThreat = Missile.AnyChasing(self, false);
+            if (radarThreat || heatThreat)
+            {
+                flares--;
+                nextFlareTime = Time.time + flareInterval;
+                bool chaff = radarThreat && (!heatThreat || UnityEngine.Random.value < 0.5f);
+                Flare.Drop(position - forward * 8f, velocity - transform.up * 25f, self, chaff);
+            }
         }
     }
 
