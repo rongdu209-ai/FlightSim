@@ -102,7 +102,7 @@ public class MissionManager : MonoBehaviour
     AircraftInput playerInput;
     Vector3 runwaySpawnPosition;
     Quaternion runwaySpawnRotation;
-    bool landingCleared;
+    bool landingCleared, approachArmed;
     int missionIndex, difficultyIndex;
     float startTime;
 
@@ -130,6 +130,7 @@ public class MissionManager : MonoBehaviour
 
         Radio.Clear();
         landingCleared = false;
+        approachArmed = false;
         if (player != null)
         {
             if (mission.carrier)
@@ -270,7 +271,7 @@ public class MissionManager : MonoBehaviour
     {
         float elapsed = Time.time - startTime;
 
-        string key = "FlightSim.BestTime." + missionIndex + "." + difficultyIndex;
+        string key = "FlightSim.BestTime." + MissionName + "." + difficultyIndex; // by name: survives reordering
         float best = PlayerPrefs.GetFloat(key, 0f);
         bool newBest = best <= 0f || elapsed < best;
         if (newBest)
@@ -292,7 +293,7 @@ public class MissionManager : MonoBehaviour
         string campaign = "CAMPAIGN        COMPLETE";
         if (missionIndex + 1 < Missions.Length)
         {
-            bool opened = missionIndex + 1 > Unlocked;
+            bool opened = missionIndex == Unlocked; // flown out of order with the locks off: opens nothing
             if (opened) PlayerPrefs.SetInt(UnlockedPref, missionIndex + 1);
             campaign = (opened ? "UNLOCKED        " : "NEXT            ") + Missions[missionIndex + 1].name;
         }
@@ -409,8 +410,7 @@ public class MissionManager : MonoBehaviour
             next = AiPilot.Order.Rejoin;
         }
 
-        wingmanPilot.order = next;
-        wingmanPilot.orderedTarget = next == AiPilot.Order.AttackTarget ? target : null;
+        wingmanPilot.SetOrder(next, next == AiPilot.Order.AttackTarget ? target : null);
         switch (next)
         {
             case AiPilot.Order.EngageAtWill: Radio.Say("TWO", "Engaging at will."); break;
@@ -422,12 +422,21 @@ public class MissionManager : MonoBehaviour
     /// <summary>Gear down near the base (or the carrier): one landing clearance per approach.</summary>
     void UpdateLandingClearance()
     {
-        if (player.Crashed || player.Grounded || !player.GearDown)
+        // An approach starts when the gear comes down after having been up in the air,
+        // so the take-off (gear still down) and a bounce on landing do not ask for clearance again.
+        if (player.Crashed || player.Grounded)
         {
+            landingCleared = false;
+            approachArmed = false;
+            return;
+        }
+        if (!player.GearDown)
+        {
+            approachArmed = true;
             landingCleared = false;
             return;
         }
-        if (landingCleared) return;
+        if (!approachArmed || landingCleared) return;
 
         Vector3 position = player.transform.position;
         Carrier ship = Carrier.Current;

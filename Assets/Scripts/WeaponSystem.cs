@@ -230,6 +230,7 @@ public class WeaponSystem : MonoBehaviour
                     Missile radarMissile = Missile.Launch(pylon, aircraft.WorldVelocity, transform.forward, Target, transform, Team);
                     radarMissile.radarGuided = true;
                     radarMissile.burnTime = 6f;
+                    radarMissile.acceleration = 200f;
                     radarMissile.lifetime = 40f;
                     radarMissile.seekerCone = 60f;
                 }

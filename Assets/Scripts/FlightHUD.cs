@@ -21,7 +21,7 @@ public class FlightHUD : MonoBehaviour
     public float radarRange = 15000f;
 
     GUIStyle label, warning, help;
-    GUIStyle hudLeft, hudRight, hudCenter, hudBig;
+    GUIStyle hudLeft, hudRight, hudCenter, hudBig, radioStyle;
     Texture2D ringTexture, discTexture, bezelTexture, thinRingTexture;
     Camera cam;
     Damageable playerHealth;
@@ -53,7 +53,7 @@ public class FlightHUD : MonoBehaviour
         DrawRadar();
         DrawRwr();
         DrawRefuelling();
-        DrawRadio();
+        DrawRadio(cockpit);
         DrawIls(cockpit);
 
         Rect center = new Rect(0, Screen.height * 0.22f, Screen.width, 60 * s);
@@ -692,13 +692,17 @@ public class FlightHUD : MonoBehaviour
     }
 
     /// <summary>Recent radio messages, on the left; each fades out after a few seconds.</summary>
-    void DrawRadio()
+    void DrawRadio(bool cockpit)
     {
         if (Radio.Log.Count == 0) return;
 
         Color previous = GUI.color;
-        float lineH = 20 * s;
-        float y = Screen.height * 0.62f;
+        // In the cockpit the HUD tapes start at 320 px: keep to the left of them, wrapping onto a second line.
+        if (radioStyle == null) radioStyle = new GUIStyle(hudLeft) { wordWrap = true, alignment = TextAnchor.UpperLeft };
+        radioStyle.fontSize = hudLeft.fontSize;
+        float lineH = (cockpit ? 38 : 20) * s;
+        float width = (cockpit ? 290 : 560) * s;
+        float y = Screen.height * (cockpit ? 0.36f : 0.62f);
         for (int i = 0; i < Radio.Log.Count; i++)
         {
             Radio.Message message = Radio.Log[i];
@@ -706,7 +710,7 @@ public class FlightHUD : MonoBehaviour
             if (age < 0f || age > Radio.DisplayTime) continue;
             float alpha = Mathf.Clamp01(Radio.DisplayTime - age); // fades over the last second
             GUI.color = new Color(hudColor.r, hudColor.g, hudColor.b, hudColor.a * alpha);
-            GUI.Label(new Rect(20 * s, y, 520 * s, lineH), message.text, hudLeft);
+            GUI.Label(new Rect(20 * s, y, width, lineH), message.text, radioStyle);
             y += lineH;
         }
         GUI.color = previous;

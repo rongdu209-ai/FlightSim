@@ -102,7 +102,8 @@ public class Tanker : MonoBehaviour
         if (Connected)
             Connected = Distance < disconnectDistance && Closure < maxClosure * 1.5f && !full;
         else
-            Connected = Distance < connectDistance && Closure < maxClosure && !full;
+            // Needs a real deficit to connect, so a full receiver sitting in the basket does not reconnect over and over.
+            Connected = Distance < connectDistance && Closure < maxClosure && receiver.Fuel < receiver.fuelCapacity * 0.97f;
 
         if (Connected && !wasConnected) Radio.Say("TANKER", "Contact. Taking fuel.");
         else if (!Connected && wasConnected) Radio.Say("TANKER", full ? "Tanks full. Disconnect." : "Disconnect.");

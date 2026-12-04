@@ -147,7 +147,8 @@ public class Missile : MonoBehaviour
             Vector3 toAim = aimPosition - transform.position;
             float distance = toAim.magnitude;
 
-            if (distance < proximityFuse)
+            // Swept by the closing speed, so a fast missile cannot step over the target between two frames.
+            if (distance < proximityFuse + (velocity - aimVelocity).magnitude * dt)
             {
                 Detonate(decoyed ? null : target);
                 return;

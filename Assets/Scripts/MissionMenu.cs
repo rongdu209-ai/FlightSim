@@ -247,7 +247,7 @@ public class MissionMenu : MonoBehaviour
             ToggleUnlockAll();
         y += rowH + 10 * s;
 
-        GUI.Label(new Rect(x, y, w, 22 * s), "1-5: mission    D / W / T / C: options    K: controls    U: locks    Enter: start    Esc: menu", text);
+        GUI.Label(new Rect(x, y, w, 22 * s), "1-5 mission   D/W/T/C options   K controls   U locks   Enter start   Esc menu", text);
     }
 
     /// <summary>Key rebinding (two columns of actions) and the stick settings.</summary>

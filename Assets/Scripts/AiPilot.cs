@@ -126,6 +126,17 @@ public class AiPilot : MonoBehaviour
     /// Nearest airborne aircraft of another team. A new target must be inside engageRange;
     /// the current one is kept until it is beyond disengageRange. Aircraft on the ground are left alone.
     /// </summary>
+    /// <summary>Gives new orders, effective at once (not at the next target scan).</summary>
+    public void SetOrder(Order newOrder, Damageable newTarget)
+    {
+        order = newOrder;
+        orderedTarget = newTarget;
+        target = null;
+        targetAircraft = null;
+        missileLockTimer = 0f;
+        nextTargetScan = 0f;
+    }
+
     Damageable FindTarget(Vector3 position)
     {
         if (order == Order.Rejoin) return null;

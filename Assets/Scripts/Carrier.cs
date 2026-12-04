@@ -41,6 +41,7 @@ public class Carrier : MonoBehaviour
     State state;
     float stateTime;
     bool wasOnDeck;
+    float offDeckTime;
 
     /// <summary>Builds the ship at sea level, heading north.</summary>
     public static Carrier Build(Vector3 position, AircraftController player)
@@ -62,6 +63,7 @@ public class Carrier : MonoBehaviour
 
         Carrier carrier = root.AddComponent<Carrier>();
         carrier.player = player;
+        if (player != null) player.Respawned += carrier.OnPlayerRespawned;
 
         Part(root, "Catapult", dark, new Vector3(0f, y + 0.02f, carrier.catapultStart + carrier.catapultStroke * 0.5f),
             new Vector3(1.6f, 0.05f, carrier.catapultStroke), false);
@@ -100,6 +102,15 @@ public class Carrier : MonoBehaviour
     void OnDisable()
     {
         if (Current == this) Current = null;
+        if (player != null) player.Respawned -= OnPlayerRespawned;
+    }
+
+    /// <summary>The aircraft was put back on the catapult: let go of whatever the catapult or wires were doing.</summary>
+    void OnPlayerRespawned()
+    {
+        SetState(State.Idle);
+        wasOnDeck = false;
+        offDeckTime = 0f;
     }
 
     /// <summary>The player respawns on the catapult, moving with the ship.</summary>
@@ -135,7 +146,9 @@ public class Carrier : MonoBehaviour
         Vector3 forward = transform.forward;
         float forwardSpeed = Vector3.Dot(relative, forward);
         bool onDeck = player.Grounded && Mathf.Abs(local.x) < DeckWidth * 0.5f && Mathf.Abs(local.z) < DeckLength * 0.5f;
-        bool touchedDown = onDeck && !wasOnDeck;
+        // A touchdown is a return to the deck after real time in the air, not a wheel skipping.
+        bool touchedDown = onDeck && !wasOnDeck && offDeckTime > 2f;
+        offDeckTime = onDeck ? 0f : offDeckTime + dt;
         wasOnDeck = onDeck;
         stateTime += dt;
 
@@ -143,7 +156,8 @@ public class Carrier : MonoBehaviour
         {
             case State.Idle:
                 if (!onDeck) break;
-                if (Mathf.Abs(local.x) < 6f && Mathf.Abs(local.z - catapultStart) < 10f && Mathf.Abs(forwardSpeed) < 3f)
+                if (Mathf.Abs(local.x) < 6f && Mathf.Abs(local.z - catapultStart) < 10f && Mathf.Abs(forwardSpeed) < 3f
+                    && player.Throttle < 0.5f) // hooks up at low power only, so rolling in at full power is not a launch
                 {
                     SetState(State.Holding);
                 }
@@ -169,7 +183,7 @@ public class Carrier : MonoBehaviour
                 }
                 // The shuttle holds the aircraft against the engine: cancel any movement along or across the deck.
                 Vector3 slide = new Vector3(relative.x, 0f, relative.z);
-                player.Accelerate(Vector3.ClampMagnitude(-slide / dt, 60f));
+                player.Accelerate(Vector3.ClampMagnitude(-slide / dt * 0.5f, 60f)); // half: the tyres cancel the rest
                 Status = "ON CATAPULT - THROTTLE UP TO LAUNCH";
                 if (player.Throttle > 0.9f && player.EngineLevel > 0.85f)
                 {
