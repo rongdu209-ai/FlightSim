@@ -9,7 +9,7 @@ using UnityEngine;
 [RequireComponent(typeof(AircraftController))]
 public class WeaponSystem : MonoBehaviour
 {
-    public enum Mode { Missile, Bomb, Rocket }
+    public enum Mode { Missile, RadarMissile, Bomb, Rocket }
 
     [Header("Gun")]
     public int maxGunAmmo = 500;
@@ -25,6 +25,12 @@ public class WeaponSystem : MonoBehaviour
     public float lockAngle = 25f;
     public float lockRange = 9000f;
     public float lockTime = 1.5f;
+
+    [Header("Radar missiles (medium range, aircraft only)")]
+    public int maxRadarMissiles = 2;
+    public float radarLockAngle = 30f;
+    public float radarLockRange = 20000f;
+    public float radarLockTime = 2.5f;
 
     [Header("Bombs")]
     public int maxBombs = 6;
@@ -46,6 +52,7 @@ public class WeaponSystem : MonoBehaviour
     public Mode SelectedWeapon { get; private set; }
     public int GunAmmo { get; private set; }
     public int Missiles { get; private set; }
+    public int RadarMissiles { get; private set; }
     public int Bombs { get; private set; }
     public int Rockets { get; private set; }
     public int Flares { get; private set; }
@@ -55,7 +62,7 @@ public class WeaponSystem : MonoBehaviour
     {
         get
         {
-            return GunAmmo >= maxGunAmmo && Missiles >= maxMissiles && Bombs >= maxBombs
+            return GunAmmo >= maxGunAmmo && Missiles >= maxMissiles && RadarMissiles >= maxRadarMissiles && Bombs >= maxBombs
                 && Rockets >= maxRockets && Flares >= maxFlares && Chaff >= maxChaff;
         }
     }
@@ -95,6 +102,7 @@ public class WeaponSystem : MonoBehaviour
     {
         GunAmmo = maxGunAmmo;
         Missiles = maxMissiles;
+        RadarMissiles = maxRadarMissiles;
         Bombs = maxBombs;
         Rockets = maxRockets;
         Flares = maxFlares;
@@ -130,7 +138,10 @@ public class WeaponSystem : MonoBehaviour
         }
 
         if (input.CycleWeaponPressed)
-            SelectedWeapon = (Mode)(((int)SelectedWeapon + 1) % 3);
+        {
+            SelectedWeapon = (Mode)(((int)SelectedWeapon + 1) % 4);
+            lockTimer = 0f; // each kind of missile has to acquire the target itself
+        }
 
         if (Target != null && Target.IsDead) Target = null;
         if (Target == null || input.NextTargetPressed)
@@ -208,6 +219,22 @@ public class WeaponSystem : MonoBehaviour
                 }
                 break;
 
+            case Mode.RadarMissile:
+                if (Locked && RadarMissiles > 0 && Target != null)
+                {
+                    RadarMissiles--;
+                    CombatStats.MissilesFired++;
+                    Vector3 pylon = transform.TransformPoint(new Vector3(1.5f * nextRailSide, -1f, 0f));
+                    nextRailSide = -nextRailSide;
+                    // Bigger motor and its own radar: longer reach, defeated by chaff instead of flares.
+                    Missile radarMissile = Missile.Launch(pylon, aircraft.WorldVelocity, transform.forward, Target, transform, Team);
+                    radarMissile.radarGuided = true;
+                    radarMissile.burnTime = 6f;
+                    radarMissile.lifetime = 40f;
+                    radarMissile.seekerCone = 60f;
+                }
+                break;
+
             case Mode.Bomb:
                 if (Bombs > 0 && !aircraft.Grounded)
                 {
@@ -234,14 +261,21 @@ public class WeaponSystem : MonoBehaviour
     void UpdateLock()
     {
         bool inEnvelope = false;
+        float timeNeeded = lockTime;
         if (SelectedWeapon == Mode.Missile && Target != null && Missiles > 0)
         {
             Vector3 toTarget = Target.transform.position - transform.position;
             inEnvelope = toTarget.magnitude < lockRange && Vector3.Angle(transform.forward, toTarget) < lockAngle;
         }
+        else if (SelectedWeapon == Mode.RadarMissile && Target != null && RadarMissiles > 0 && Target.isAircraft)
+        {
+            Vector3 toTarget = Target.transform.position - transform.position;
+            inEnvelope = toTarget.magnitude < radarLockRange && Vector3.Angle(transform.forward, toTarget) < radarLockAngle;
+            timeNeeded = radarLockTime;
+        }
         lockTimer = inEnvelope ? lockTimer + Time.deltaTime : 0f;
-        LockProgress = Mathf.Clamp01(lockTimer / lockTime);
-        Locked = inEnvelope && lockTimer >= lockTime;
+        LockProgress = Mathf.Clamp01(lockTimer / timeNeeded);
+        Locked = inEnvelope && lockTimer >= timeNeeded;
     }
 
     /// <summary>

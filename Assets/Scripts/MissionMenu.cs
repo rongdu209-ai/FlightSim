@@ -45,8 +45,16 @@ public class MissionMenu : MonoBehaviour
         Time.timeScale = open ? 0f : 1f;
     }
 
+    void ToggleUnlockAll()
+    {
+        MissionManager.UnlockAll = !MissionManager.UnlockAll;
+        // Locks back on: fall back to the newest mission the campaign has opened.
+        if (!MissionManager.IsUnlocked(selectedMission)) selectedMission = MissionManager.Unlocked;
+    }
+
     void StartMission()
     {
+        if (!MissionManager.IsUnlocked(selectedMission)) return;
         if (environment != null) environment.Apply(timeOfDay, weather);
         if (mission != null) mission.Begin(selectedMission, difficulty, wingman == 1);
         SetOpen(false);
@@ -60,7 +68,7 @@ public class MissionMenu : MonoBehaviour
     {
         bool esc = false, enter = false, keyDifficulty = false, keyWingman = false, keyTime = false, keyWeather = false;
         bool keyControls = false, up = false, down = false, left = false, right = false;
-        bool del = false, keyInvert = false, pageUp = false, pageDown = false;
+        bool del = false, keyInvert = false, pageUp = false, pageDown = false, keyUnlock = false;
         int digit = -1;
 #if ENABLE_INPUT_SYSTEM
         Keyboard kb = Keyboard.current;
@@ -85,6 +93,8 @@ public class MissionMenu : MonoBehaviour
             if (kb.digit2Key.wasPressedThisFrame) digit = 1;
             if (kb.digit3Key.wasPressedThisFrame) digit = 2;
             if (kb.digit4Key.wasPressedThisFrame) digit = 3;
+            if (kb.digit5Key.wasPressedThisFrame) digit = 4;
+            keyUnlock = kb.uKey.wasPressedThisFrame;
         }
 #else
         esc = Input.GetKeyDown(KeyCode.Escape);
@@ -94,6 +104,7 @@ public class MissionMenu : MonoBehaviour
         keyTime = Input.GetKeyDown(KeyCode.T);
         keyWeather = Input.GetKeyDown(KeyCode.C);
         keyControls = Input.GetKeyDown(KeyCode.K);
+        keyUnlock = Input.GetKeyDown(KeyCode.U);
         up = Input.GetKeyDown(KeyCode.UpArrow);
         down = Input.GetKeyDown(KeyCode.DownArrow);
         left = Input.GetKeyDown(KeyCode.LeftArrow);
@@ -148,7 +159,11 @@ public class MissionMenu : MonoBehaviour
         }
         else if (Open)
         {
-            if (digit >= 0 && digit < MissionManager.Missions.Length) selectedMission = digit;
+            if (digit >= 0 && digit < MissionManager.Missions.Length)
+            {
+                if (MissionManager.IsUnlocked(digit)) selectedMission = digit;
+            }
+            else if (keyUnlock) ToggleUnlockAll();
             else if (keyDifficulty) difficulty = (difficulty + 1) % MissionManager.DifficultyNames.Length;
             else if (keyWingman) wingman = (wingman + 1) % OffOn.Length;
             else if (keyTime) timeOfDay = (timeOfDay + 1) % EnvironmentController.TimeNames.Length;
@@ -196,15 +211,17 @@ public class MissionMenu : MonoBehaviour
 
         float w = 600 * s, rowH = 34 * s, gap = 7 * s;
         float x = (Screen.width - w) * 0.5f;
-        float y = Screen.height * 0.5f - 320 * s;
+        float y = Screen.height * 0.5f - 345 * s;
 
         GUI.Label(new Rect(x, y, w, 44 * s), "MISSION SETUP", title);
         y += 56 * s;
 
         for (int i = 0; i < MissionManager.Missions.Length; i++)
         {
-            string caption = (i + 1) + ".  " + MissionManager.Missions[i].name;
-            if (GUI.Button(new Rect(x, y, w, rowH), caption, i == selectedMission ? selectedButton : button))
+            bool unlocked = MissionManager.IsUnlocked(i);
+            string caption = (i + 1) + ".  " + MissionManager.Missions[i].name +
+                (unlocked ? "     best: " + MissionManager.BestRating(i) : "     [LOCKED - complete the mission above]");
+            if (GUI.Button(new Rect(x, y, w, rowH), caption, i == selectedMission ? selectedButton : button) && unlocked)
                 selectedMission = i;
             y += rowH + gap;
         }
@@ -222,11 +239,15 @@ public class MissionMenu : MonoBehaviour
             StartMission();
         y += rowH * 1.2f + gap;
 
-        if (GUI.Button(new Rect(x, y, w, rowH), "CONTROLS  [K]", button))
+        float halfW = (w - gap) * 0.5f;
+        if (GUI.Button(new Rect(x, y, halfW, rowH), "CONTROLS  [K]", button))
             controlsPage = true;
+        if (GUI.Button(new Rect(x + halfW + gap, y, halfW, rowH),
+            MissionManager.UnlockAll ? "ALL MISSIONS OPEN  [U]" : "CAMPAIGN LOCKS ON  [U]", button))
+            ToggleUnlockAll();
         y += rowH + 10 * s;
 
-        GUI.Label(new Rect(x, y, w, 22 * s), "1-4: mission    D / W / T / C: options    K: controls    Enter: start    Esc: menu", text);
+        GUI.Label(new Rect(x, y, w, 22 * s), "1-5: mission    D / W / T / C: options    K: controls    U: locks    Enter: start    Esc: menu", text);
     }
 
     /// <summary>Key rebinding (two columns of actions) and the stick settings.</summary>

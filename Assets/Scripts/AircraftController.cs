@@ -147,6 +147,30 @@ public class AircraftController : MonoBehaviour
     Damageable damageable;
     Vector3 spawnPosition;
     Quaternion spawnRotation;
+    Vector3 spawnBaseVelocity;      // velocity of whatever the spawn point stands on (a carrier deck)
+    bool spawnSet;
+    Vector3 contactGroundVelocity;  // set by collision callbacks, consumed in FixedUpdate
+
+    /// <summary>Velocity of the surface the wheels are on: zero on land, the ship's velocity on a carrier deck.</summary>
+    public Vector3 GroundVelocity { get; private set; }
+    /// <summary>Speed over the surface the wheels are on (m/s); the airspeed when airborne.</summary>
+    public float GroundSpeed { get { return Grounded ? (Velocity - GroundVelocity).magnitude : Speed; } }
+
+    /// <summary>Moves the place where the aircraft respawns.</summary>
+    public void SetSpawn(Vector3 position, Quaternion rotation, Vector3 baseVelocity)
+    {
+        spawnPosition = position;
+        spawnRotation = rotation;
+        spawnBaseVelocity = baseVelocity;
+        spawnSet = true;
+    }
+
+    /// <summary>An outside push (catapult, arrestor wire), as a world-space acceleration for this physics step.</summary>
+    public void Accelerate(Vector3 worldAcceleration)
+    {
+        if (Crashed) return;
+        rb.AddForce(worldAcceleration, ForceMode.Acceleration);
+    }
     float crashTime;
     Vector3 lastVelocity;
     bool wheelContact;   // set by collision callbacks, consumed in FixedUpdate
@@ -191,8 +215,11 @@ public class AircraftController : MonoBehaviour
             damageable.Damaged += OnDamaged;
         }
 
-        spawnPosition = transform.position;
-        spawnRotation = transform.rotation;
+        if (!spawnSet)
+        {
+            spawnPosition = transform.position;
+            spawnRotation = transform.rotation;
+        }
         Respawn();
     }
 
@@ -280,6 +307,7 @@ public class AircraftController : MonoBehaviour
 
         Grounded = wheelContact;
         wheelContact = false;
+        GroundVelocity = Grounded ? contactGroundVelocity : Vector3.zero;
         if (!Grounded) airborneTime += dt;
 
         // Load factor: what the pilot feels = acceleration minus gravity, along the aircraft's up axis.
@@ -386,16 +414,18 @@ public class AircraftController : MonoBehaviour
         if (Grounded)
         {
             // Rolling resistance + brakes: never more than what stops the aircraft this step.
+            // Measured against the surface under the wheels, which moves if it is a carrier deck.
+            Vector3 groundVel = transform.InverseTransformDirection(Velocity - GroundVelocity);
             float decel = rollingResistance + (input.Brake ? brakeDeceleration : 0f);
-            float longitudinal = -Mathf.Sign(localVel.z) * Mathf.Min(decel, Mathf.Abs(localVel.z) / dt);
+            float longitudinal = -Mathf.Sign(groundVel.z) * Mathf.Min(decel, Mathf.Abs(groundVel.z) / dt);
 
             // Tyres resist sliding sideways.
-            float lateral = Mathf.Clamp(-localVel.x / dt, -tireGrip, tireGrip);
+            float lateral = Mathf.Clamp(-groundVel.x / dt, -tireGrip, tireGrip);
 
             rb.AddRelativeForce(new Vector3(lateral, 0f, longitudinal), ForceMode.Acceleration);
 
             // Nose-wheel steering: needs some roll speed, fades in over the first 5 m/s.
-            float steer = input.Yaw * groundSteering * Mathf.Clamp(localVel.z / 5f, -1f, 1f);
+            float steer = input.Yaw * groundSteering * Mathf.Clamp(groundVel.z / 5f, -1f, 1f);
             rb.AddRelativeTorque(new Vector3(0f, steer, 0f), ForceMode.Acceleration);
         }
 
@@ -461,6 +491,8 @@ public class AircraftController : MonoBehaviour
                 airborneTime = 0f;
             }
             wheelContact = true;
+            Carrier deck = collision.gameObject.GetComponentInParent<Carrier>();
+            contactGroundVelocity = deck != null ? deck.Velocity : Vector3.zero;
         }
     }
 
@@ -500,7 +532,7 @@ public class AircraftController : MonoBehaviour
         transform.SetPositionAndRotation(spawnPosition, spawnRotation);
         rb.position = spawnPosition;
         rb.rotation = spawnRotation;
-        Velocity = spawnRotation * Vector3.forward * spawnSpeed;
+        Velocity = spawnRotation * Vector3.forward * spawnSpeed + spawnBaseVelocity;
         rb.angularVelocity = Vector3.zero;
         lastVelocity = Velocity;
         GForce = 1f;
@@ -516,6 +548,7 @@ public class AircraftController : MonoBehaviour
         Stalled = false;
         Grounded = false;
         wheelContact = false;
+        GroundVelocity = Vector3.zero;
         airborneTime = 0f;
         LastTouchdownSink = 0f;
         if (damageSmoke != null) damageSmoke.Clear();

@@ -53,6 +53,7 @@ public class FlightHUD : MonoBehaviour
         DrawRadar();
         DrawRwr();
         DrawRefuelling();
+        DrawRadio();
         DrawIls(cockpit);
 
         Rect center = new Rect(0, Screen.height * 0.22f, Screen.width, 60 * s);
@@ -134,6 +135,7 @@ public class FlightHUD : MonoBehaviour
             arms = "GUN " + weapons.GunAmmo + "  FLR " + weapons.Flares + "  CHF " + weapons.Chaff;
             // The selected store is shown in brackets.
             stores = Store("MSL", weapons.Missiles, WeaponSystem.Mode.Missile) + " " +
+                     Store("RDR", weapons.RadarMissiles, WeaponSystem.Mode.RadarMissile) + " " +
                      Store("BMB", weapons.Bombs, WeaponSystem.Mode.Bomb) + " " +
                      Store("RKT", weapons.Rockets, WeaponSystem.Mode.Rocket);
         }
@@ -522,6 +524,18 @@ public class FlightHUD : MonoBehaviour
                 "TNKR " + tankerBearing.ToString("000") + "°  " + (tankerDistance / 1000f).ToString("0.0") + " km", label);
             y += h;
             GUI.Label(new Rect(x, y, w, h), "     ALT " + tanker.transform.position.y.ToString("0") + " m", label);
+            y += h;
+        }
+
+        // Steering to the carrier.
+        Carrier ship = Carrier.Current;
+        if (ship != null)
+        {
+            Vector3 toShip = ship.transform.position - aircraft.transform.position;
+            float shipBearing = Mathf.Repeat(Mathf.Atan2(toShip.x, toShip.z) * Mathf.Rad2Deg, 360f);
+            float shipDistance = new Vector2(toShip.x, toShip.z).magnitude;
+            GUI.Label(new Rect(x, y, w, h),
+                "CVN  " + shipBearing.ToString("000") + "°  " + (shipDistance / 1000f).ToString("0.0") + " km", label);
         }
 
         string message = null;
@@ -559,7 +573,7 @@ public class FlightHUD : MonoBehaviour
         Fill(new Rect(c.x - radius * 0.5f, c.y - 3 * s, t, 6 * s));
         Fill(new Rect(c.x + radius * 0.5f, c.y - 3 * s, t, 6 * s));
         GUI.Label(new Rect(area.x, area.y - 20 * s, size, 18 * s),
-            "RDR " + (radarRange / 1000f).ToString("0") + " km", hudLeft);
+            "RDR " + (ScopeRange() / 1000f).ToString("0") + " km", hudLeft);
 
         // Radar warning: a SAM site is tracking us.
         if (SamSite.AnyTracking())
@@ -677,15 +691,45 @@ public class FlightHUD : MonoBehaviour
         GUI.Label(new Rect(p.x - 10 * s, p.y - 9 * s, 20 * s, 18 * s), symbol, hudCenter);
     }
 
-    /// <summary>Messages from the ground crew and, near the tanker, contact guidance.</summary>
+    /// <summary>Recent radio messages, on the left; each fades out after a few seconds.</summary>
+    void DrawRadio()
+    {
+        if (Radio.Log.Count == 0) return;
+
+        Color previous = GUI.color;
+        float lineH = 20 * s;
+        float y = Screen.height * 0.62f;
+        for (int i = 0; i < Radio.Log.Count; i++)
+        {
+            Radio.Message message = Radio.Log[i];
+            float age = Time.time - message.time;
+            if (age < 0f || age > Radio.DisplayTime) continue;
+            float alpha = Mathf.Clamp01(Radio.DisplayTime - age); // fades over the last second
+            GUI.color = new Color(hudColor.r, hudColor.g, hudColor.b, hudColor.a * alpha);
+            GUI.Label(new Rect(20 * s, y, 520 * s, lineH), message.text, hudLeft);
+            y += lineH;
+        }
+        GUI.color = previous;
+    }
+
+    /// <summary>Messages from the carrier deck and the ground crew and, near the tanker, contact guidance.</summary>
     void DrawRefuelling()
     {
         if (aircraft.Crashed) return;
 
         string message = null;
-        if (service != null && service.Status != null)
+        Carrier ship = Carrier.Current;
+        if (ship != null && ship.Busy && ship.Status != null)
+        {
+            message = ship.Status;      // catapult and wires come first
+        }
+        else if (service != null && service.Status != null)
         {
             message = service.Status;
+        }
+        else if (ship != null && ship.Status != null)
+        {
+            message = ship.Status;
         }
         else
         {
@@ -726,14 +770,26 @@ public class FlightHUD : MonoBehaviour
 
         // The runway lies along z. South of its middle -> land heading north (+z), and vice versa.
         float direction = pos.z < runway.z ? 1f : -1f;
-        float touchdownZ = runway.z - direction * (mission.runwayLength * 0.5f - 300f);
+        float touchdownFromCentre = mission.runwayLength * 0.5f - 300f;
+        float surface = runway.y + TerrainBuilder.RunwaySurfaceOffset;
+
+        // A carrier, if it is the nearer of the two: always landed on from astern (it steams north), aiming at the wires.
+        Carrier ship = Carrier.Current;
+        if (ship != null && (ship.transform.position - pos).sqrMagnitude < (runway - pos).sqrMagnitude)
+        {
+            runway = ship.transform.position;
+            direction = 1f;
+            touchdownFromCentre = Carrier.TouchdownAft;
+            surface = ship.transform.position.y + Carrier.DeckHeight;
+        }
+        float touchdownZ = runway.z - direction * touchdownFromCentre;
         float toGo = (touchdownZ - pos.z) * direction;      // distance still to fly, along the runway axis
         if (toGo < 50f || toGo > 25000f) return;
         // Flying away from the runway (e.g. just after take-off): no guidance.
         if (Vector3.Dot(aircraft.transform.forward, new Vector3(0f, 0f, direction)) < 0f) return;
 
         float right = (pos.x - runway.x) * direction;       // + = right of the centreline
-        float height = pos.y - (runway.y + TerrainBuilder.RunwaySurfaceOffset + AircraftFactory.WheelBottom);
+        float height = pos.y - (surface + AircraftFactory.WheelBottom);
         float courseError = Mathf.Atan2(right, toGo) * Mathf.Rad2Deg;
         float glideError = Mathf.Atan2(height, toGo) * Mathf.Rad2Deg - 3f;   // + = above the glide path
         if (Mathf.Abs(courseError) > 30f) return;
@@ -760,6 +816,13 @@ public class FlightHUD : MonoBehaviour
         GUI.color = previous;
     }
 
+    /// <summary>Scope range: wider while the medium-range radar missile is selected.</summary>
+    float ScopeRange()
+    {
+        bool longRange = weapons != null && weapons.SelectedWeapon == WeaponSystem.Mode.RadarMissile;
+        return longRange ? Mathf.Max(radarRange, weapons.radarLockRange * 1.25f) : radarRange;
+    }
+
     /// <summary>World position to a point on the radar scope. False if it is outside the scope.</summary>
     bool RadarPoint(Vector3 world, Vector2 center, float radius, out Vector2 point)
     {
@@ -768,8 +831,9 @@ public class FlightHUD : MonoBehaviour
         // Rotate so that the aircraft's heading is "up" on the scope.
         float right = rel.x * Mathf.Cos(heading) - rel.z * Mathf.Sin(heading);
         float ahead = rel.x * Mathf.Sin(heading) + rel.z * Mathf.Cos(heading);
-        point = new Vector2(center.x + right / radarRange * radius, center.y - ahead / radarRange * radius);
-        return Mathf.Abs(right) < radarRange && Mathf.Abs(ahead) < radarRange;
+        float range = ScopeRange();
+        point = new Vector2(center.x + right / range * radius, center.y - ahead / range * radius);
+        return Mathf.Abs(right) < range && Mathf.Abs(ahead) < range;
     }
 
     // ------------------------------------------------------------------ air-to-ground
@@ -780,7 +844,7 @@ public class FlightHUD : MonoBehaviour
     /// </summary>
     void DrawImpactPipper()
     {
-        if (weapons == null || weapons.SelectedWeapon == WeaponSystem.Mode.Missile || !weapons.HasImpactPoint) return;
+        if (weapons == null || !weapons.HasImpactPoint) return; // only set with bombs or rockets selected
 
         Vector3 p = cam.WorldToScreenPoint(weapons.ImpactPoint);
         if (p.z <= 0f) return;

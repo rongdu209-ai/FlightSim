@@ -14,23 +14,23 @@ public static class KeyBindings
     {
         PullUp, PushDown, RollLeft, RollRight, YawLeft, YawRight, ThrottleUp, ThrottleDown,
         Brake, Gun, Release, CycleWeapon, NextTarget, Flare, Chaff,
-        Gear, Flaps, View, Padlock, Eject, Reset
+        Gear, Flaps, View, Padlock, Eject, Reset, WingmanOrder
     }
 
-    public const int Count = 21;
+    public const int Count = 22;
 
     public static readonly string[] Labels =
     {
         "PULL UP", "PUSH DOWN", "ROLL LEFT", "ROLL RIGHT", "YAW LEFT", "YAW RIGHT", "THROTTLE UP", "THROTTLE DOWN",
         "BRAKE", "GUN", "RELEASE WEAPON", "NEXT WEAPON", "NEXT TARGET", "FLARE", "CHAFF",
-        "GEAR", "FLAPS", "VIEW", "PADLOCK", "EJECT (x2)", "RESET"
+        "GEAR", "FLAPS", "VIEW", "PADLOCK", "EJECT (x2)", "RESET", "WINGMAN ORDER"
     };
 
     static readonly string[] ShortLabels =
     {
         "pull", "push", "roll L", "roll R", "yaw L", "yaw R", "thr+", "thr-",
         "brake", "gun", "release", "weapon", "target", "flare", "chaff",
-        "gear", "flaps", "view", "padlock", "eject x2", "reset"
+        "gear", "flaps", "view", "padlock", "eject x2", "reset", "wingman"
     };
 
 #if ENABLE_INPUT_SYSTEM
@@ -40,7 +40,7 @@ public static class KeyBindings
     {
         (int)Key.S, (int)Key.W, (int)Key.A, (int)Key.D, (int)Key.Q, (int)Key.E, (int)Key.LeftShift, (int)Key.LeftCtrl,
         (int)Key.B, (int)Key.Space, (int)Key.Enter, (int)Key.C, (int)Key.T, (int)Key.X, (int)Key.Z,
-        (int)Key.G, (int)Key.F, (int)Key.V, (int)Key.P, (int)Key.Backspace, (int)Key.R
+        (int)Key.G, (int)Key.F, (int)Key.V, (int)Key.P, (int)Key.Backspace, (int)Key.R, (int)Key.N
     };
 #else
     const string Prefix = "FlightSim.Key.IM.";
@@ -50,7 +50,7 @@ public static class KeyBindings
         (int)KeyCode.S, (int)KeyCode.W, (int)KeyCode.A, (int)KeyCode.D, (int)KeyCode.Q, (int)KeyCode.E,
         (int)KeyCode.LeftShift, (int)KeyCode.LeftControl,
         (int)KeyCode.B, (int)KeyCode.Space, (int)KeyCode.Return, (int)KeyCode.C, (int)KeyCode.T, (int)KeyCode.X, (int)KeyCode.Z,
-        (int)KeyCode.G, (int)KeyCode.F, (int)KeyCode.V, (int)KeyCode.P, (int)KeyCode.Backspace, (int)KeyCode.R
+        (int)KeyCode.G, (int)KeyCode.F, (int)KeyCode.V, (int)KeyCode.P, (int)KeyCode.Backspace, (int)KeyCode.R, (int)KeyCode.N
     };
 #endif
 

@@ -61,7 +61,7 @@ public class GroundService : MonoBehaviour
         float dt = Time.deltaTime;
         if (dt <= 0f) return;
 
-        bool parked = !aircraft.Crashed && aircraft.Grounded && aircraft.Speed < 1f && aircraft.Throttle < 0.1f;
+        bool parked = !aircraft.Crashed && aircraft.Grounded && aircraft.GroundSpeed < 1f && aircraft.Throttle < 0.1f;
         if (!parked)
         {
             parkedTime = 0f;

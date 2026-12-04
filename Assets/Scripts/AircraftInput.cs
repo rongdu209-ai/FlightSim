@@ -36,6 +36,8 @@ public class AircraftInput : MonoBehaviour
     public bool ReleaseChaffPressed { get; private set; }
     public bool CycleWeaponPressed { get; private set; }
     public bool PadlockPressed { get; private set; }
+    /// <summary>Cycles the wingman's orders.</summary>
+    public bool WingmanOrderPressed { get; private set; }
     /// <summary>True on the second of two presses of the eject key within one second.</summary>
     public bool EjectPressed { get; private set; }
     /// <summary>Held: look around with the mouse.</summary>
@@ -67,7 +69,7 @@ public class AircraftInput : MonoBehaviour
     {
         FireGun = false;
         FireMissilePressed = NextTargetPressed = ReleaseFlarePressed = ReleaseChaffPressed = false;
-        CycleWeaponPressed = PadlockPressed = EjectPressed = false;
+        CycleWeaponPressed = PadlockPressed = EjectPressed = WingmanOrderPressed = false;
         ToggleGearPressed = ToggleFlapsPressed = ToggleViewPressed = ResetPressed = false;
         LookHeld = false;
         LookDelta = Vector2.zero;
@@ -95,7 +97,7 @@ public class AircraftInput : MonoBehaviour
 
         float pitch = 0f, roll = 0f, yaw = 0f, throttle = 0f;
         bool brake = false, gun = false;
-        bool padlock = false, ejectKey = false, look = false;
+        bool padlock = false, ejectKey = false, look = false, wingmanOrder = false;
         Vector2 lookDelta = Vector2.zero;
         bool missile = false, nextTarget = false, flare = false, chaff = false, cycleWeapon = false, gear = false, flaps = false, toggleView = false, reset = false;
 
@@ -121,6 +123,7 @@ public class AircraftInput : MonoBehaviour
         if (KeyBindings.Pressed(KeyBindings.Action.Padlock)) padlock = true;
         if (KeyBindings.Pressed(KeyBindings.Action.Eject)) ejectKey = true;
         if (KeyBindings.Pressed(KeyBindings.Action.Reset)) reset = true;
+        if (KeyBindings.Pressed(KeyBindings.Action.WingmanOrder)) wingmanOrder = true;
 
         // Fixed extras: arrow keys, mouse, and (with the Input System package) gamepad and joystick.
 #if ENABLE_INPUT_SYSTEM
@@ -165,6 +168,7 @@ public class AircraftInput : MonoBehaviour
             if (pad.buttonNorth.wasPressedThisFrame) toggleView = true;
             if (pad.rightStickButton.wasPressedThisFrame) padlock = true;
             if (pad.startButton.wasPressedThisFrame) reset = true;
+            if (pad.selectButton.wasPressedThisFrame) wingmanOrder = true;
         }
 
         // Flight stick: stick for pitch and roll, twist for rudder, trigger for the gun.
@@ -203,6 +207,7 @@ public class AircraftInput : MonoBehaviour
         ReleaseChaffPressed = chaff;
         CycleWeaponPressed = cycleWeapon;
         PadlockPressed = padlock;
+        WingmanOrderPressed = wingmanOrder;
         LookHeld = look;
         LookDelta = lookDelta;
 

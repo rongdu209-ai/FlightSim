@@ -18,10 +18,13 @@ public class MissionManager : MonoBehaviour
         public int samSites;
         public int vehicles;
         public int ships;
+        /// <summary>The player flies from an aircraft carrier instead of the runway.</summary>
+        public bool carrier;
 
         public MissionDefinition(string name, string description,
-            int fighters, int groundTargets, int samSites, int vehicles, int ships)
+            int fighters, int groundTargets, int samSites, int vehicles, int ships, bool carrier)
         {
+            this.carrier = carrier;
             this.name = name;
             this.description = description;
             this.fighters = fighters;
@@ -34,11 +37,43 @@ public class MissionManager : MonoBehaviour
 
     public static readonly MissionDefinition[] Missions =
     {
-        new MissionDefinition("FREE FLIGHT", "No hostiles. Practise take-off, landing and handling.", 0, 0, 0, 0, 0),
-        new MissionDefinition("AIR PATROL", "Two hostile fighters are patrolling the north of the island. Shoot them down.", 2, 0, 0, 0, 0),
-        new MissionDefinition("STRIKE", "Destroy three ground sites, a convoy of three trucks and the two SAM sites defending them.", 0, 3, 2, 3, 0),
-        new MissionDefinition("FULL ASSAULT", "Three fighters, three ground sites, two SAM sites, a convoy and a ship off the east coast.", 3, 3, 2, 3, 1),
+        new MissionDefinition("FREE FLIGHT", "No hostiles. Practise take-off, landing and handling.", 0, 0, 0, 0, 0, false),
+        new MissionDefinition("AIR PATROL", "Two hostile fighters are patrolling the north of the island. Shoot them down.", 2, 0, 0, 0, 0, false),
+        new MissionDefinition("STRIKE", "Destroy three ground sites, a convoy of three trucks and the two SAM sites defending them.", 0, 3, 2, 3, 0, false),
+        new MissionDefinition("CARRIER STRIKE", "Launch from the carrier west of the island, destroy two fighters and the ship off the east coast, and trap back aboard.", 2, 0, 0, 0, 1, true),
+        new MissionDefinition("FULL ASSAULT", "Three fighters, three ground sites, two SAM sites, a convoy and a ship off the east coast.", 3, 3, 2, 3, 1, false),
     };
+
+    // ------------------------------------------------------------------ campaign
+
+    const string UnlockedPref = "FlightSim.Campaign.Unlocked";
+    const string UnlockAllPref = "FlightSim.Campaign.UnlockAll";
+    const string BestRatingPref = "FlightSim.Campaign.BestRating.";
+    static readonly string[] RatingNames = { "-", "C", "B", "A", "S" };
+
+    /// <summary>Index of the last mission the campaign has opened. Completing a mission opens the next one.</summary>
+    public static int Unlocked
+    {
+        get { return Mathf.Clamp(PlayerPrefs.GetInt(UnlockedPref, 1), 1, Missions.Length - 1); }
+    }
+
+    /// <summary>Menu option: every mission can be flown regardless of campaign progress.</summary>
+    public static bool UnlockAll
+    {
+        get { return PlayerPrefs.GetInt(UnlockAllPref, 0) != 0; }
+        set { PlayerPrefs.SetInt(UnlockAllPref, value ? 1 : 0); PlayerPrefs.Save(); }
+    }
+
+    public static bool IsUnlocked(int mission)
+    {
+        return UnlockAll || mission <= Unlocked;
+    }
+
+    /// <summary>Best rating achieved on a mission ("S".."C"), or "-" if it has not been completed.</summary>
+    public static string BestRating(int mission)
+    {
+        return RatingNames[Mathf.Clamp(PlayerPrefs.GetInt(BestRatingPref + mission, 0), 0, RatingNames.Length - 1)];
+    }
 
     public static readonly string[] DifficultyNames = { "EASY", "NORMAL", "HARD" };
 
@@ -61,7 +96,13 @@ public class MissionManager : MonoBehaviour
     /// <summary>Lines of the mission debrief; set when the mission succeeds, null before that.</summary>
     public string[] Debrief { get; private set; }
 
-    GameObject wingman, tanker;
+    GameObject wingman, tanker, carrier;
+    AiPilot wingmanPilot;
+    WeaponSystem playerWeapons;
+    AircraftInput playerInput;
+    Vector3 runwaySpawnPosition;
+    Quaternion runwaySpawnRotation;
+    bool landingCleared;
     int missionIndex, difficultyIndex;
     float startTime;
 
@@ -87,7 +128,23 @@ public class MissionManager : MonoBehaviour
         CurrentState = State.InProgress;
         airborneSinceRtb = false;
 
-        if (player != null) player.Respawn();
+        Radio.Clear();
+        landingCleared = false;
+        if (player != null)
+        {
+            if (mission.carrier)
+            {
+                // West of the island, steaming north. Building it also moves the player's spawn to its catapult.
+                carrier = Carrier.Build(new Vector3(-islandSize * 0.5f - 2500f, 0f, -islandSize * 0.125f), player).gameObject;
+                Radio.Say("CARRIER", "You are on the catapult. Throttle up to launch.");
+            }
+            else
+            {
+                player.SetSpawn(runwaySpawnPosition, runwaySpawnRotation, Vector3.zero);
+                Radio.Say("TOWER", "Cleared for take-off.");
+            }
+            player.Respawn();
+        }
         CombatStats.Reset(player != null ? player.transform : null);
 
         if (withWingman) SpawnWingman();
@@ -229,6 +286,18 @@ public class MissionManager : MonoBehaviour
         float score = 100f - 25f * CombatStats.AircraftLost - 0.2f * CombatStats.DamageTaken - (sink >= 3f ? 10f : 0f);
         string rating = score >= 90f ? "S" : score >= 70f ? "A" : score >= 50f ? "B" : "C";
 
+        // Campaign: remember the best rating, and open the next mission.
+        int rank = score >= 90f ? 4 : score >= 70f ? 3 : score >= 50f ? 2 : 1;
+        if (rank > PlayerPrefs.GetInt(BestRatingPref + missionIndex, 0)) PlayerPrefs.SetInt(BestRatingPref + missionIndex, rank);
+        string campaign = "CAMPAIGN        COMPLETE";
+        if (missionIndex + 1 < Missions.Length)
+        {
+            bool opened = missionIndex + 1 > Unlocked;
+            if (opened) PlayerPrefs.SetInt(UnlockedPref, missionIndex + 1);
+            campaign = (opened ? "UNLOCKED        " : "NEXT            ") + Missions[missionIndex + 1].name;
+        }
+        PlayerPrefs.Save();
+
         Debrief = new[]
         {
             MissionName + "  -  " + DifficultyNames[difficultyIndex],
@@ -240,7 +309,8 @@ public class MissionManager : MonoBehaviour
             "AIRCRAFT LOST   " + CombatStats.AircraftLost + "   (EJECTED " + CombatStats.Ejections + ")",
             "DAMAGE TAKEN    " + CombatStats.DamageTaken.ToString("0"),
             "LANDING         " + landing + "  (" + sink.ToString("0.0") + " m/s)",
-            "RATING          " + rating,
+            "RATING          " + rating + "   (BEST " + BestRating(missionIndex) + ")",
+            campaign,
         };
     }
 
@@ -265,6 +335,13 @@ public class MissionManager : MonoBehaviour
             Destroy(tanker);
             tanker = null;
         }
+        if (carrier != null)
+        {
+            carrier.SetActive(false);
+            Destroy(carrier);
+            carrier = null;
+        }
+        wingmanPilot = null;
         foreach (Missile m in new List<Missile>(Missile.Active))
         {
             if (m == null) continue;
@@ -279,7 +356,13 @@ public class MissionManager : MonoBehaviour
 
     void Start()
     {
-        if (player != null) player.Respawned += OnPlayerRespawned;
+        if (player == null) return;
+        player.Respawned += OnPlayerRespawned;
+        playerWeapons = player.GetComponent<WeaponSystem>();
+        playerInput = player.GetComponent<AircraftInput>();
+        // The player is still parked where the bootstrap put it: that is the runway spawn point.
+        runwaySpawnPosition = player.transform.position;
+        runwaySpawnRotation = player.transform.rotation;
     }
 
     void OnPlayerRespawned()
@@ -289,17 +372,74 @@ public class MissionManager : MonoBehaviour
 
     void Update()
     {
-        if (CurrentState != State.ReturnToBase || player == null) return;
+        if (player == null || CurrentState == State.NotStarted || Time.timeScale == 0f) return;
+
+        UpdateWingmanOrders();
+        UpdateLandingClearance();
+
+        if (CurrentState != State.ReturnToBase) return;
         if (player.Crashed)
         {
             airborneSinceRtb = false;
             return;
         }
         if (!player.Grounded && player.transform.position.y > runwayCenter.y + 30f) airborneSinceRtb = true;
-        if (airborneSinceRtb && player.Grounded && player.Speed < 3f)
+        if (airborneSinceRtb && player.Grounded && player.GroundSpeed < 3f)
         {
             CurrentState = State.Success;
             BuildDebrief();
+        }
+    }
+
+    /// <summary>The wingman-order key steps through: engage at will -> attack my target -> rejoin.</summary>
+    void UpdateWingmanOrders()
+    {
+        if (playerInput == null || !playerInput.WingmanOrderPressed) return;
+        if (wingmanPilot == null)
+        {
+            Radio.Say("RADIO", "No wingman on this flight.");
+            return;
+        }
+
+        AiPilot.Order next = (AiPilot.Order)(((int)wingmanPilot.order + 1) % 3);
+        Damageable target = playerWeapons != null ? playerWeapons.Target : null;
+        if (next == AiPilot.Order.AttackTarget && (target == null || !target.isAircraft))
+        {
+            // Nothing suitable selected (the wingman only fights aircraft): skip to the next order.
+            next = AiPilot.Order.Rejoin;
+        }
+
+        wingmanPilot.order = next;
+        wingmanPilot.orderedTarget = next == AiPilot.Order.AttackTarget ? target : null;
+        switch (next)
+        {
+            case AiPilot.Order.EngageAtWill: Radio.Say("TWO", "Engaging at will."); break;
+            case AiPilot.Order.AttackTarget: Radio.Say("TWO", "Attacking your target."); break;
+            default: Radio.Say("TWO", "Rejoining. Weapons hold."); break;
+        }
+    }
+
+    /// <summary>Gear down near the base (or the carrier): one landing clearance per approach.</summary>
+    void UpdateLandingClearance()
+    {
+        if (player.Crashed || player.Grounded || !player.GearDown)
+        {
+            landingCleared = false;
+            return;
+        }
+        if (landingCleared) return;
+
+        Vector3 position = player.transform.position;
+        Carrier ship = Carrier.Current;
+        if (ship != null && (ship.transform.position - position).magnitude < 7000f)
+        {
+            landingCleared = true;
+            Radio.Say("CARRIER", "Cleared to land. Approach from astern, heading north.");
+        }
+        else if ((runwayCenter - position).magnitude < 7000f)
+        {
+            landingCleared = true;
+            Radio.Say("TOWER", "Cleared to land.");
         }
     }
 
@@ -308,8 +448,22 @@ public class MissionManager : MonoBehaviour
         if (target.isAircraft) AircraftAlive--;
         else GroundAlive--;
 
+        if (target.isAircraft)
+            Radio.Say("AWACS", "Splash one. " + Mathf.Max(0, AircraftAlive) + " bandit" + (AircraftAlive == 1 ? "" : "s") + " left.");
+        else
+            Radio.Say("AWACS", target.displayName + " destroyed.");
+
         if (CurrentState == State.InProgress && AircraftAlive <= 0 && GroundAlive <= 0)
+        {
             CurrentState = State.ReturnToBase;
+            Radio.Say("AWACS", "All targets destroyed. Return to base.");
+        }
+    }
+
+    void OnWingmanDied(Damageable who)
+    {
+        Radio.Say("TWO", "I'm hit! Ejecting!");
+        wingmanPilot = null;
     }
 
     /// <summary>
@@ -398,6 +552,8 @@ public class MissionManager : MonoBehaviour
             new Color(0.62f, 0.66f, 0.7f), new Color(0.2f, 0.45f, 0.3f), start, waypoints, 0.6f);
         pilot.leader = player;
         wingman = pilot.gameObject;
+        wingmanPilot = pilot;
+        pilot.GetComponent<Damageable>().Died += OnWingmanDied;
     }
 
     /// <summary>
